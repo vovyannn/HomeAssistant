@@ -1,0 +1,75 @@
+alias: Свет в туалете/ванне не выключается 30 минут
+description: "Напоминание о свете: днём везде, ночью без спальни"
+triggers:
+  - trigger: state
+    entity_id: 
+      - switch.vykliuchatel_v_tualete
+      - switch.vykliuchatel_v_vannoi
+    to: "on"
+    for:
+      minutes: 30
+conditions:
+  - condition: template
+    value_template: |
+      {{
+        states('media_player.yandex_station_m0p4my0001fmgk') != 'unavailable'
+        or states('media_player.yandex_station_m0p1d70006gq2b') != 'unavailable'
+        or states('media_player.yandex_station_lr00000000000014780500006704c3d6') != 'unavailable'
+      }}
+actions:
+  - variables:
+      bedroom_speaker: media_player.yandex_station_m0p1d70006gq2b
+      all_speakers:
+        - media_player.yandex_station_m0p4my0001fmgk
+        - media_player.yandex_station_m0p1d70006gq2b
+        - media_player.yandex_station_lr00000000000014780500006704c3d6
+      other_speakers: "{{ all_speakers | reject('equalto', bedroom_speaker) | list }}"
+      room_name: >-
+        {% if trigger.entity_id == 'switch.vykliuchatel_v_vannoi' %}
+          в ванной
+        {% else %}
+          в туалете
+        {% endif %}
+      reminder_message: "Свет {{ room_name }} уже давно горит!"
+  - action: system_log.write
+    data:
+      message: "🔔 Сработало напоминание: {{ reminder_message }}"
+      level: info
+  - repeat:
+      while:
+        - condition: template
+          value_template: "{{ is_state(trigger.entity_id, 'on') }}"
+        - condition: template
+          value_template: "{{ repeat.index <= 12 }}"
+      sequence:
+        - choose:
+            - conditions:
+                - condition: or
+                  conditions:
+                    - condition: time
+                      after: "23:00:00"
+                    - condition: time
+                      before: "08:00:00"
+              sequence:
+                - action: media_player.play_media
+                  target:
+                    entity_id: "{{ other_speakers }}"
+                  data:
+                    media:
+                      media_content_id: >-
+                        media-source://tts/google_translate?message={{ reminder_message | urlencode }}
+                      media_content_type: music
+                      metadata: {}
+          default:
+            - action: media_player.play_media
+              target:
+                entity_id: "{{ all_speakers }}"
+              data:
+                media:
+                  media_content_id: >-
+                    media-source://tts/google_translate?message={{ reminder_message | urlencode }}
+                  media_content_type: music
+                  metadata: {}
+        - delay:
+            minutes: 5
+mode: single
